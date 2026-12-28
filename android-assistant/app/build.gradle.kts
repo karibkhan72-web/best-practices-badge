@@ -7,6 +7,18 @@ android {
     namespace = "org.bestpractices.assistant.preview"
     compileSdk = 35
 
+    val previewKeystore = System.getenv("ANDROID_PREVIEW_KEYSTORE")
+    signingConfigs {
+        if (!previewKeystore.isNullOrBlank()) {
+            create("previewRelease") {
+                storeFile = file(previewKeystore)
+                storePassword = System.getenv("ANDROID_PREVIEW_STORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_PREVIEW_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_PREVIEW_KEY_PASSWORD")
+            }
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -18,6 +30,16 @@ android {
         targetSdk = 35
         versionCode = 2
         versionName = "1.1-preview"
+    }
+
+    buildTypes {
+        release {
+            signingConfig = if (previewKeystore.isNullOrBlank()) {
+                signingConfigs.getByName("debug")
+            } else {
+                signingConfigs.getByName("previewRelease")
+            }
+        }
     }
 
     kotlinOptions {
