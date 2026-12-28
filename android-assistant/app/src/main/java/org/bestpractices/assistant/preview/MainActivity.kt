@@ -1,10 +1,12 @@
 package org.bestpractices.assistant.preview
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.text.InputType
+import android.view.Gravity
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
@@ -12,120 +14,131 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 
 class MainActivity : Activity() {
+    private class BrowserTab(val webView: WebView, var url: String)
+
     private val preferences by lazy { getSharedPreferences("assistant", MODE_PRIVATE) }
-    private var webView: WebView? = null
-    private var serverHost: String? = null
+    private val browserTabs = mutableListOf<BrowserTab>()
+    private var currentTabIndex = -1
+    private var assistantWebView: WebView? = null
+    private var showingAssistantSetup = false
+    private lateinit var addressBar: EditText
+    private lateinit var tabButtons: LinearLayout
+    private lateinit var pageContainer: FrameLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val savedUrl = preferences.getString(SERVER_URL_KEY, null)
-        if (savedUrl.isNullOrBlank()) {
-            showSetup()
-        } else {
-            loadAssistant(savedUrl)
-        }
+        showBrowser()
     }
 
     override fun onDestroy() {
-        webView?.destroy()
+        destroyAllWebViews()
         super.onDestroy()
     }
 
     @Deprecated("Deprecated in Android")
     override fun onBackPressed() {
-        val currentWebView = webView
-        if (currentWebView?.canGoBack() == true) {
-            currentWebView.goBack()
+        if (showingAssistantSetup) {
+            showBrowser()
+            return
+        }
+
+        assistantWebView?.let { assistant ->
+            if (assistant.canGoBack()) {
+                assistant.goBack()
+            } else {
+                showBrowser()
+            }
+            return
+        }
+
+        val selected = browserTabs.getOrNull(currentTabIndex)?.webView
+        if (selected?.canGoBack() == true) {
+            selected.goBack()
+        } else if (browserTabs.size > 1) {
+            closeTab(currentTabIndex)
         } else {
-            super.onBackPressed()
+            selected?.loadUrl(DEFAULT_URL)
         }
     }
 
-    private fun showSetup(error: String? = null) {
+    private fun showBrowser() {
+        destroyAssistantWebView()
+        showingAssistantSetup = false
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(32, 48, 32, 32)
+            setPadding(12, 12, 12, 0)
         }
         layout.addView(TextView(this).apply {
-            text = "ব্যক্তিগত AI সহকারী"
-            textSize = 24f
+            text = "আমার ব্যক্তিগত ব্রাউজার"
+            textSize = 22f
             setTextColor(Color.BLACK)
-        })
-        layout.addView(TextView(this).apply {
-            text = "AI আপনার server-এ চলবে; ফোনে model install হবে না। আপনার assistant backend-এর HTTPS ঠিকানা দিন।"
-            textSize = 16f
-            setPadding(0, 20, 0, 20)
-        })
-        error?.let {
-            layout.addView(TextView(this).apply {
-                text = it
-                setTextColor(Color.RED)
-            })
+            gravity = Gravity.CENTER_VERTICAL
+        }, matchWidth())
+
+        val tabStrip = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
         }
-        val serverInput = EditText(this).apply {
-            hint = "https://your-assistant.example"
+        tabButtons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        tabStrip.addView(tabButtons)
+        layout.addView(tabStrip, matchWidth())
+
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        addressBar = EditText(this).apply {
+            hint = "ওয়েব ঠিকানা বা সার্চ লিখুন"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setSingleLine(true)
-            setText(preferences.getString(SERVER_URL_KEY, ""))
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO
+            setText(preferences.getString(LAST_URL_KEY, DEFAULT_URL) ?: DEFAULT_URL)
         }
-        layout.addView(serverInput, matchWidth())
-        layout.addView(Button(this).apply {
-            text = "সহকারীর সাথে যুক্ত করুন"
+        controls.addView(addressBar, LinearLayout.LayoutParams(0, dp(52), 1f))
+        controls.addView(Button(this).apply {
+            text = "যাও"
+            setOnClickListener { navigateFromAddressBar() }
+        }, LinearLayout.LayoutParams(dp(64), dp(52)))
+        layout.addView(controls, matchWidth())
+        addressBar.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_GO) {
+                navigateFromAddressBar()
+                true
+            } else {
+                false
+            }
+        }
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+        }
+        actions.addView(Button(this).apply {
+            text = "ফিরে যান"
             setOnClickListener {
-                val serverUrl = validateServerUrl(serverInput.text.toString())
-                if (serverUrl == null) {
-                    showSetup("সঠিক HTTPS server address দিন।")
-                } else {
-                    preferences.edit().putString(SERVER_URL_KEY, serverUrl).apply()
-                    loadAssistant(serverUrl)
-                }
+                browserTabs.getOrNull(currentTabIndex)?.webView
+                    ?.takeIf { it.canGoBack() }
+                    ?.goBack()
             }
-        }, matchWidth())
-        setContentView(layout)
-    }
+        }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        actions.addView(Button(this).apply {
+            text = "আবার লোড"
+            setOnClickListener { browserTabs.getOrNull(currentTabIndex)?.webView?.reload() }
+        }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        actions.addView(Button(this).apply {
+            text = "AI"
+            setOnClickListener { showAssistantSetup() }
+        }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        layout.addView(actions, matchWidth())
 
-    private fun loadAssistant(serverUrl: String) {
-        val uri = Uri.parse(serverUrl)
-        serverHost = uri.host
-        val assistantUrl = uri.buildUpon()
-            .appendPath("en")
-            .appendPath("assistant")
-            .build()
-
-        val view = WebView(this)
-        webView = view
-        view.settings.javaScriptEnabled = true
-        view.settings.domStorageEnabled = true
-        view.settings.allowFileAccess = false
-        view.settings.allowContentAccess = false
-        view.settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
-        CookieManager.getInstance().setAcceptCookie(true)
-        view.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(
-                view: WebView,
-                request: WebResourceRequest
-            ): Boolean {
-                if (!request.isForMainFrame) return false
-
-                val requestedUrl = request.url
-                val host = requestedUrl.host
-                return requestedUrl.scheme != "https" ||
-                    (host != serverHost && host !in ALLOWED_LOGIN_HOSTS)
-            }
-        }
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
-        layout.addView(Button(this).apply {
-            text = "সার্ভার ঠিকানা বদলান"
-            setOnClickListener { showSetup() }
-        }, matchWidth())
+        pageContainer = FrameLayout(this)
         layout.addView(
-            view,
+            pageContainer,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 0,
@@ -133,6 +146,228 @@ class MainActivity : Activity() {
             )
         )
         setContentView(layout)
+        if (browserTabs.isEmpty()) {
+            createTab(preferences.getString(LAST_URL_KEY, DEFAULT_URL) ?: DEFAULT_URL)
+        } else {
+            selectTab(currentTabIndex.coerceAtLeast(0))
+        }
+    }
+
+    private fun createTab(url: String = DEFAULT_URL) {
+        if (browserTabs.size >= MAX_TABS) {
+            Toast.makeText(this, "সর্বোচ্চ $MAX_TABS টি tab খোলা যাবে", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        lateinit var tab: BrowserTab
+        val view = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(
+                    view: WebView,
+                    request: WebResourceRequest
+                ): Boolean {
+                    if (!request.isForMainFrame) return false
+
+                    return request.url.scheme != "https"
+                }
+
+                override fun onPageStarted(
+                    view: WebView,
+                    url: String?,
+                    favicon: android.graphics.Bitmap?
+                ) {
+                    url ?: return
+                    tab.url = url
+                    if (browserTabs.getOrNull(currentTabIndex) === tab) {
+                        addressBar.setText(url)
+                        preferences.edit().putString(LAST_URL_KEY, url).apply()
+                    }
+                }
+            }
+        }
+        CookieManager.getInstance().setAcceptCookie(true)
+        tab = BrowserTab(view, url)
+        browserTabs.add(tab)
+        selectTab(browserTabs.lastIndex)
+        view.loadUrl(url)
+    }
+
+    private fun selectTab(index: Int) {
+        val tab = browserTabs.getOrNull(index) ?: return
+        currentTabIndex = index
+        pageContainer.removeAllViews()
+        pageContainer.addView(
+            tab.webView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        )
+        addressBar.setText(tab.url)
+        preferences.edit().putString(LAST_URL_KEY, tab.url).apply()
+        renderTabButtons()
+    }
+
+    private fun renderTabButtons() {
+        tabButtons.removeAllViews()
+        browserTabs.forEachIndexed { index, _ ->
+            val tabControls = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            tabControls.addView(Button(this).apply {
+                text = "Tab ${index + 1}"
+                isEnabled = index != currentTabIndex
+                setOnClickListener { selectTab(index) }
+            }, LinearLayout.LayoutParams(dp(96), dp(44)))
+            tabControls.addView(Button(this).apply {
+                text = "×"
+                contentDescription = "Close tab ${index + 1}"
+                setOnClickListener { closeTab(index) }
+            }, LinearLayout.LayoutParams(dp(44), dp(44)))
+            tabButtons.addView(tabControls)
+        }
+        tabButtons.addView(Button(this).apply {
+            text = "+"
+            contentDescription = "New tab"
+            isEnabled = browserTabs.size < MAX_TABS
+            setOnClickListener { createTab() }
+        }, LinearLayout.LayoutParams(dp(52), dp(44)))
+    }
+
+    private fun closeTab(index: Int) {
+        val tab = browserTabs.getOrNull(index) ?: return
+        (tab.webView.parent as? ViewGroup)?.removeView(tab.webView)
+        tab.webView.stopLoading()
+        tab.webView.destroy()
+        browserTabs.removeAt(index)
+
+        if (browserTabs.isEmpty()) {
+            currentTabIndex = -1
+            createTab()
+            return
+        }
+
+        val nextIndex = when {
+            index < currentTabIndex -> currentTabIndex - 1
+            index == currentTabIndex -> minOf(index, browserTabs.lastIndex)
+            else -> currentTabIndex
+        }
+        selectTab(nextIndex)
+    }
+
+    private fun navigateFromAddressBar() {
+        val entered = addressBar.text.toString().trim()
+        if (entered.isEmpty()) return
+
+        val candidate = if (entered.contains(' ')) {
+            Uri.parse("https://www.google.com/search").buildUpon()
+                .appendQueryParameter("q", entered)
+                .build()
+                .toString()
+        } else {
+            val withScheme = if ("://" in entered) entered else "https://$entered"
+            val uri = Uri.parse(withScheme)
+            if (
+                uri.scheme != "https" ||
+                uri.host.isNullOrBlank() ||
+                uri.userInfo != null
+            ) {
+                addressBar.error = "সঠিক ওয়েব ঠিকানা দিন"
+                return
+            }
+            uri.toString()
+        }
+        browserTabs.getOrNull(currentTabIndex)?.webView?.loadUrl(candidate)
+    }
+
+    private fun showAssistantSetup() {
+        showingAssistantSetup = true
+        pageContainer.removeAllViews()
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(32), dp(24), dp(24))
+        }
+        layout.addView(TextView(this).apply {
+            text = "AI সহকারী এখনো server-এ সেটআপ করা হয়নি।"
+            textSize = 20f
+            setTextColor(Color.BLACK)
+            setPadding(0, 0, 0, dp(16))
+        })
+        layout.addView(TextView(this).apply {
+            text = "নিজের HTTPS assistant server address দিলে সেটি খুলবে। এই APK-তে local AI model নেই; ফাঁকা address বা ভুয়া server ব্যবহার করা হবে না।"
+            textSize = 16f
+        })
+        val serverInput = EditText(this).apply {
+            hint = "https://আপনার-server.example"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setSingleLine(true)
+            setText(preferences.getString(SERVER_URL_KEY, ""))
+        }
+        layout.addView(serverInput, matchWidth())
+        layout.addView(Button(this).apply {
+            text = "server খুলুন"
+            setOnClickListener {
+                val serverUrl = validateServerUrl(serverInput.text.toString())
+                if (serverUrl == null) {
+                    serverInput.error = "সঠিক HTTPS server address দিন"
+                } else {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("AI server খুলবেন?")
+                        .setMessage("$serverUrl\n\nএই server-কে assistant page খুলতে অনুমতি দিন।")
+                        .setPositiveButton("হ্যাঁ") { _, _ ->
+                            preferences.edit().putString(SERVER_URL_KEY, serverUrl).apply()
+                            openAssistant(serverUrl)
+                        }
+                        .setNegativeButton("না", null)
+                        .show()
+                }
+            }
+        }, matchWidth())
+        layout.addView(Button(this).apply {
+            text = "ব্রাউজারে ফিরুন"
+            setOnClickListener { showBrowser() }
+        }, matchWidth())
+        setContentView(layout)
+    }
+
+    private fun openAssistant(serverUrl: String) {
+        destroyAssistantWebView()
+        pageContainer.removeAllViews()
+        showingAssistantSetup = false
+        val uri = Uri.parse(serverUrl)
+        val serverHost = uri.host
+        val assistantUrl = uri.buildUpon()
+            .appendPath("en")
+            .appendPath("assistant")
+            .build()
+
+        val view = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(
+                    view: WebView,
+                    request: WebResourceRequest
+                ): Boolean {
+                    if (!request.isForMainFrame) return false
+
+                    val url = request.url
+                    return url.scheme != "https" ||
+                        (url.host != serverHost && url.host !in ALLOWED_LOGIN_HOSTS)
+                }
+            }
+        }
+        assistantWebView = view
+        setContentView(view)
+        CookieManager.getInstance().setAcceptCookie(true)
         view.loadUrl(assistantUrl.toString())
     }
 
@@ -151,8 +386,33 @@ class MainActivity : Activity() {
         bottomMargin = 16
     }
 
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    private fun destroyAssistantWebView() {
+        assistantWebView?.let { view ->
+            (view.parent as? ViewGroup)?.removeView(view)
+            view.stopLoading()
+            view.destroy()
+        }
+        assistantWebView = null
+    }
+
+    private fun destroyAllWebViews() {
+        destroyAssistantWebView()
+        browserTabs.forEach { tab ->
+            (tab.webView.parent as? ViewGroup)?.removeView(tab.webView)
+            tab.webView.stopLoading()
+            tab.webView.destroy()
+        }
+        browserTabs.clear()
+        currentTabIndex = -1
+    }
+
     companion object {
+        private const val MAX_TABS = 5
+        private const val DEFAULT_URL = "https://www.google.com"
         private const val SERVER_URL_KEY = "server_url"
+        private const val LAST_URL_KEY = "last_url"
         private val ALLOWED_LOGIN_HOSTS = setOf("github.com", "www.github.com")
     }
 }
