@@ -10,6 +10,12 @@ of a server running the assistant feature, such as
 with Ollama or an OpenAI API key. This APK does not contain a model, provide an
 AI service by itself, or offer unlimited cloud compute.
 
+The Offline AI screen can load a compatible `.litertlm` chat model from the
+phone. Choose the model file once; it is copied to the app cache and runs
+locally. A small text model is recommended on phones with limited RAM. Download
+models only from a model publisher or repository you trust, because model files
+are executable native runtime inputs.
+
 Opening an assistant server requires a confirmation dialog. The browser does
 not change or deploy anything automatically, and it does not grant write access
 to GitHub or any DevOps account.

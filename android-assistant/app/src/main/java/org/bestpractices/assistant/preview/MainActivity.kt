@@ -1,10 +1,11 @@
 package org.bestpractices.assistant.preview
 
-import android.app.Activity
 import android.app.AlertDialog
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.text.InputType
 import android.view.Gravity
 import android.view.ViewGroup
@@ -19,8 +20,21 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.Content
+import com.google.ai.edge.litertlm.Contents
+import com.google.ai.edge.litertlm.Conversation
+import com.google.ai.edge.litertlm.Engine
+import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.Message
+import com.google.ai.edge.litertlm.MessageCallback
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.atomic.AtomicBoolean
 
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
     private class BrowserTab(val webView: WebView, var url: String)
 
     private val preferences by lazy { getSharedPreferences("assistant", MODE_PRIVATE) }
@@ -28,9 +42,20 @@ class MainActivity : Activity() {
     private var currentTabIndex = -1
     private var assistantWebView: WebView? = null
     private var showingAssistantSetup = false
+    private var offlineEngine: Engine? = null
+    private var offlineConversation: Conversation? = null
+    private var offlineModelPath: String? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val offlineBusy = AtomicBoolean(false)
     private lateinit var addressBar: EditText
     private lateinit var tabButtons: LinearLayout
     private lateinit var pageContainer: FrameLayout
+    private val pickModel = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri ?: return@registerForActivityResult
+        copyModelToCache(uri)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,6 +63,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        closeOfflineAi()
         destroyAllWebViews()
         super.onDestroy()
     }
@@ -329,6 +355,10 @@ class MainActivity : Activity() {
             }
         }, matchWidth())
         layout.addView(Button(this).apply {
+            text = "ফোনে Offline AI"
+            setOnClickListener { showOfflineAi() }
+        }, matchWidth())
+        layout.addView(Button(this).apply {
             text = "ব্রাউজারে ফিরুন"
             setOnClickListener { showBrowser() }
         }, matchWidth())
@@ -369,6 +399,170 @@ class MainActivity : Activity() {
         setContentView(view)
         CookieManager.getInstance().setAcceptCookie(true)
         view.loadUrl(assistantUrl.toString())
+    }
+
+    private fun showOfflineAi() {
+        showingAssistantSetup = true
+        pageContainer.removeAllViews()
+
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(24), dp(24), dp(24))
+        }
+        layout.addView(TextView(this).apply {
+            text = "ফোনের Offline AI"
+            textSize = 22f
+            setTextColor(Color.BLACK)
+        }, matchWidth())
+
+        val modelStatus = TextView(this).apply {
+            text = offlineModelStatus()
+            setPadding(0, dp(12), 0, dp(12))
+        }
+        layout.addView(modelStatus, matchWidth())
+        layout.addView(Button(this).apply {
+            text = "LiteRT .litertlm Model নির্বাচন"
+            setOnClickListener {
+                pickModel.launch(arrayOf("*/*"))
+            }
+        }, matchWidth())
+
+        val prompt = EditText(this).apply {
+            hint = "বাংলা বা English prompt লিখুন"
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 3
+        }
+        layout.addView(prompt, matchWidth())
+        val answer = TextView(this).apply {
+            text = "Offline উত্তর এখানে দেখাবে"
+            setPadding(0, dp(12), 0, dp(12))
+        }
+        layout.addView(answer, matchWidth())
+        layout.addView(Button(this).apply {
+            text = "Offline উত্তর দিন"
+            setOnClickListener {
+                val text = prompt.text.toString().trim()
+                if (text.isEmpty()) {
+                    prompt.error = "প্রশ্ন লিখুন"
+                } else {
+                    answer.text = "Thinking..."
+                    generateOfflineAnswer(text, answer)
+                }
+            }
+        }, matchWidth())
+        layout.addView(Button(this).apply {
+            text = "AI সেটআপে ফিরুন"
+            setOnClickListener { showAssistantSetup() }
+        }, matchWidth())
+        setContentView(layout)
+    }
+
+    private fun copyModelToCache(uri: Uri) {
+        Thread {
+            val name = "personal-model.litertlm"
+            val destination = File(cacheDir, name)
+            try {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(destination).use { output ->
+                        input.copyTo(output)
+                    }
+                } ?: throw IllegalArgumentException("Cannot open model")
+                offlineModelPath = destination.absolutePath
+                preferences.edit().putString(OFFLINE_MODEL_KEY, destination.absolutePath).apply()
+                closeOfflineEngine()
+                mainHandler.post {
+                    Toast.makeText(this, "Model cache-এ নিলাম", Toast.LENGTH_LONG).show()
+                    showOfflineAi()
+                }
+            } catch (error: Throwable) {
+                mainHandler.post {
+                    Toast.makeText(this, "Model নির্বাচন ব্যর্থ: ${error.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun offlineModelStatus(): String {
+        val saved = preferences.getString(OFFLINE_MODEL_KEY, null)
+        offlineModelPath = saved?.takeIf { File(it).isFile }
+        val model = offlineModelPath
+        return if (model == null) {
+            "কোনো `.litertlm` model নেই"
+        } else {
+            "Model ready: ${File(model).name}"
+        }
+    }
+
+    private fun generateOfflineAnswer(prompt: String, answer: TextView) {
+        val model = offlineModelPath
+            ?: preferences.getString(OFFLINE_MODEL_KEY, null)?.takeIf { File(it).isFile }
+        if (model == null) {
+            answer.text = "আগে `.litertlm` model নির্বাচন করুন"
+            return
+        }
+        if (!offlineBusy.compareAndSet(false, true)) {
+            answer.text = "আগের উত্তর শেষ হচ্ছে"
+            return
+        }
+
+        Thread {
+            try {
+                ensureOfflineEngine(model)
+                val conversation = offlineConversation
+                    ?: throw IllegalStateException("Offline conversation তৈরি হয়নি")
+                val contents = Contents.of(listOf(Content.Text(prompt)))
+                conversation.sendMessageAsync(contents, object : MessageCallback {
+                    private val response = StringBuilder()
+
+                    override fun onMessage(message: Message) {
+                        val text = message.contents.contents
+                            .filterIsInstance<Content.Text>()
+                            .joinToString("") { it.text }
+                        response.append(text)
+                        mainHandler.post { answer.text = response.toString() }
+                    }
+
+                    override fun onDone() {
+                        offlineBusy.set(false)
+                    }
+
+                    override fun onError(error: Throwable) {
+                        offlineBusy.set(false)
+                        mainHandler.post { answer.text = "Offline AI error: ${error.message}" }
+                    }
+                })
+            } catch (error: Throwable) {
+                offlineBusy.set(false)
+                mainHandler.post { answer.text = "Offline AI error: ${error.message}" }
+            }
+        }.start()
+    }
+
+    private fun ensureOfflineEngine(model: String) {
+        if (offlineConversation != null) return
+        val engine = Engine(
+            EngineConfig(
+                modelPath = model,
+                backend = Backend.CPU(),
+                cacheDir = cacheDir.absolutePath
+            )
+        )
+        engine.initialize()
+        offlineEngine = engine
+        offlineConversation = engine.createConversation()
+    }
+
+    private fun closeOfflineEngine() {
+        runCatching { offlineConversation?.close() }
+        offlineConversation = null
+        runCatching { offlineEngine?.close() }
+        offlineEngine = null
+    }
+
+    private fun closeOfflineAi() {
+        offlineBusy.set(false)
+        closeOfflineEngine()
     }
 
     private fun validateServerUrl(value: String): String? {
@@ -413,6 +607,7 @@ class MainActivity : Activity() {
         private const val DEFAULT_URL = "https://www.google.com"
         private const val SERVER_URL_KEY = "server_url"
         private const val LAST_URL_KEY = "last_url"
+        private const val OFFLINE_MODEL_KEY = "offline_model"
         private val ALLOWED_LOGIN_HOSTS = setOf("github.com", "www.github.com")
     }
 }
