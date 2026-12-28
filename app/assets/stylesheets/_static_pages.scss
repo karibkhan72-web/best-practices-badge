@@ -71,3 +71,45 @@
 }
 
 // Other static page content styles
+
+.assistant-page {
+  max-width: 900px;
+  margin: 0 auto;
+}
+
+.assistant-controls {
+  display: flex;
+  gap: 1em;
+  align-items: center;
+  margin-bottom: 1em;
+}
+
+.assistant-messages {
+  min-height: 320px;
+  max-height: 520px;
+  overflow-y: auto;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  padding: 1em;
+  margin-bottom: 1em;
+  background: #fff;
+}
+
+.assistant-message {
+  margin-bottom: 1em;
+}
+
+.assistant-message p {
+  white-space: pre-wrap;
+  margin: .25em 0 0;
+}
+
+.assistant-form {
+  display: flex;
+  gap: 1em;
+  align-items: flex-end;
+}
+
+.assistant-form textarea {
+  flex: 1;
+}

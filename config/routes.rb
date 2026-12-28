@@ -260,6 +260,8 @@ Rails.application.routes.draw do
     get 'criteria_discussion' => 'static_pages#criteria_discussion',
         defaults: FORMAT_HTML
     get 'cookies' => 'static_pages#cookies', defaults: FORMAT_HTML
+    get 'assistant' => 'assistant#show', defaults: FORMAT_HTML
+    post 'assistant/chat' => 'assistant#chat', defaults: FORMAT_JSON
 
     get 'feed' => 'projects#feed', defaults: FORMAT_ATOM
     get 'reminders' => 'projects#reminders_summary'
