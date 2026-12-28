@@ -1,4 +1,4 @@
-package org.bestpractices.assistant
+package org.bestpractices.assistant.preview
 
 import android.app.Activity
 import android.graphics.Color

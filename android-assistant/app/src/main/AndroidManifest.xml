@@ -3,7 +3,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="Best Practices AI"
+        android:label="Personal Assistant"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="false">
