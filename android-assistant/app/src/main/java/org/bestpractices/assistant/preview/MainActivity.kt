@@ -32,7 +32,11 @@ import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.MessageCallback
 import java.io.File
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
+import org.json.JSONArray
+import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
     private class BrowserTab(val webView: WebView, var url: String)
@@ -426,6 +430,10 @@ class MainActivity : ComponentActivity() {
                 pickModel.launch(arrayOf("*/*"))
             }
         }, matchWidth())
+        layout.addView(Button(this).apply {
+            text = "Qwen3-0.6B Model Download"
+            setOnClickListener { downloadRecommendedModel(modelStatus) }
+        }, matchWidth())
 
         val prompt = EditText(this).apply {
             hint = "বাংলা বা English prompt লিখুন"
@@ -456,6 +464,114 @@ class MainActivity : ComponentActivity() {
             setOnClickListener { showAssistantSetup() }
         }, matchWidth())
         setContentView(layout)
+    }
+
+    private fun downloadRecommendedModel(modelStatus: TextView) {
+        Thread {
+            try {
+                val modelUrl = findRecommendedModelUrl()
+                    ?: throw IllegalStateException("Qwen3-0.6B-এর LiteRT model পাওয়া যায়নি")
+                val destination = File(cacheDir, "qwen3-0.6b.litertlm")
+                downloadModelFile(modelUrl, destination) { downloaded, total ->
+                    mainHandler.post {
+                        modelStatus.text = if (total > 0) {
+                            "Downloading: ${downloaded * 100 / total}%"
+                        } else {
+                            "Downloading: ${downloaded / (1024 * 1024)} MB"
+                        }
+                    }
+                }
+                offlineModelPath = destination.absolutePath
+                preferences.edit().putString(
+                    OFFLINE_MODEL_KEY,
+                    destination.absolutePath
+                ).apply()
+                closeOfflineEngine()
+                mainHandler.post {
+                    modelStatus.text = "Model ready: ${destination.name}"
+                    Toast.makeText(this, "Offline model download সম্পন্ন", Toast.LENGTH_LONG).show()
+                }
+            } catch (error: Throwable) {
+                mainHandler.post {
+                    modelStatus.text = "Download error: ${error.message}"
+                    Toast.makeText(this, "Model download ব্যর্থ", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun findRecommendedModelUrl(): String? {
+        val repoUrl = URL("https://huggingface.co/api/models/litert-community/Qwen3-0.6B")
+        val connection = repoUrl.openConnection() as HttpURLConnection
+        return try {
+            connection.requestMethod = "GET"
+            connection.connectTimeout = 20_000
+            connection.readTimeout = 20_000
+            connection.setRequestProperty("User-Agent", "PersonalBrowserAssistant/1.0")
+            if (connection.responseCode !in 200..299) {
+                throw IllegalStateException("Model repository HTTP ${connection.responseCode}")
+            }
+            val payload = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+            val siblings = payload.optJSONArray("siblings") ?: JSONArray()
+            var selectedName: String? = null
+            var selectedSize = Long.MAX_VALUE
+            for (index in 0 until siblings.length()) {
+                val sibling = siblings.optJSONObject(index) ?: continue
+                val name = sibling.optString("rfilename")
+                if (!name.lowercase().endsWith(".litertlm")) continue
+                val size = sibling.optLong("size", 0)
+                if (selectedName == null || (size > 0 && size < selectedSize)) {
+                    selectedName = name
+                    selectedSize = size
+                }
+            }
+            selectedName?.let { name ->
+                "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/" +
+                    name.replace(" ", "%20") +
+                    "?download=true"
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun downloadModelFile(
+        url: String,
+        destination: File,
+        progress: (Long, Long) -> Unit
+    ) {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        val part = File(destination.absolutePath + ".part")
+        try {
+            connection.requestMethod = "GET"
+            connection.connectTimeout = 30_000
+            connection.readTimeout = 120_000
+            connection.setRequestProperty("User-Agent", "PersonalBrowserAssistant/1.0")
+            if (connection.responseCode !in 200..299) {
+                throw IllegalStateException("Model download HTTP ${connection.responseCode}")
+            }
+            val total = connection.contentLengthLong
+            var downloaded = 0L
+            connection.inputStream.use { input ->
+                FileOutputStream(part, false).use { output ->
+                    val buffer = ByteArray(256 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                        downloaded += count
+                        progress(downloaded, total)
+                    }
+                    output.flush()
+                }
+            }
+            if (!part.renameTo(destination)) {
+                throw IllegalStateException("Downloaded model-কে cache-এ move করা যায়নি")
+            }
+        } finally {
+            part.delete()
+            connection.disconnect()
+        }
     }
 
     private fun copyModelToCache(uri: Uri) {
