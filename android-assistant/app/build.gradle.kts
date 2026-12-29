@@ -25,11 +25,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = "org.bestpractices.assistant.preview"
+        applicationId = "org.bestpractices.assistant.personal"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2-preview"
+        versionCode = 1
+        versionName = "1.0-personal"
     }
 
     buildTypes {

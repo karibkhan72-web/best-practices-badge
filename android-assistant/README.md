@@ -22,3 +22,7 @@ to GitHub or any DevOps account.
 
 The APK is built by the `Android assistant APK` GitHub Actions workflow. Its
 APK artifact can be downloaded from the workflow run for seven days.
+
+This personal build uses the Android package ID
+`org.bestpractices.assistant.personal`, separate from earlier preview builds,
+so it can be installed alongside them.
