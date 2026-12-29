@@ -18,6 +18,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -37,6 +38,7 @@ import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 
 class MainActivity : ComponentActivity() {
     private class BrowserTab(val webView: WebView, var url: String)
@@ -448,6 +450,20 @@ class MainActivity : ComponentActivity() {
         }
         layout.addView(answer, matchWidth())
         layout.addView(Button(this).apply {
+            text = "Summarize current page"
+            setOnClickListener {
+                answer.text = "Reading this page..."
+                summarizeCurrentPage(prompt, answer)
+            }
+        }, matchWidth())
+        layout.addView(Button(this).apply {
+            text = "Translate page to Bangla"
+            setOnClickListener {
+                answer.text = "Reading this page..."
+                translateCurrentPage(prompt, answer)
+            }
+        }, matchWidth())
+        layout.addView(Button(this).apply {
             text = "Send"
             setOnClickListener {
                 val text = prompt.text.toString().trim()
@@ -463,7 +479,53 @@ class MainActivity : ComponentActivity() {
             text = "Back to AI Setup"
             setOnClickListener { showAssistantSetup() }
         }, matchWidth())
-        setContentView(layout)
+        setContentView(ScrollView(this).apply {
+            addView(layout)
+        })
+    }
+
+    private fun summarizeCurrentPage(prompt: EditText, answer: TextView) {
+        processCurrentPage(prompt, answer) { pageText ->
+            "Summarize this web page in simple English or Bangla. Use only its content:\n\n$pageText"
+        }
+    }
+
+    private fun translateCurrentPage(prompt: EditText, answer: TextView) {
+        processCurrentPage(prompt, answer) { pageText ->
+            "Translate this web page into simple Bangla. Keep names and technical terms clear:\n\n$pageText"
+        }
+    }
+
+    private fun processCurrentPage(
+        prompt: EditText,
+        answer: TextView,
+        makeRequest: (String) -> String
+    ) {
+        val page = browserTabs.getOrNull(currentTabIndex)?.webView
+        if (page == null) {
+            answer.text = "Open a web page in Browser first"
+            return
+        }
+        page.evaluateJavascript(
+            "(function(){return JSON.stringify({title:document.title,text:(document.body&&document.body.innerText||'').slice(0,12000)});})()"
+        ) { result ->
+            val pageContent = runCatching {
+                val jsonString = JSONTokener(result).nextValue() as? String
+                    ?: throw IllegalStateException("Could not read page text")
+                val data = JSONObject(jsonString)
+                val title = data.optString("title")
+                val text = data.optString("text").trim()
+                if (text.isEmpty()) throw IllegalStateException("This page has no readable text")
+                if (title.isBlank()) text else "$title\n\n$text"
+            }.getOrElse { error ->
+                answer.text = "Could not read page: ${error.message}"
+                return@evaluateJavascript
+            }
+            val request = makeRequest(pageContent)
+            prompt.setText(request)
+            answer.text = "Thinking..."
+            generateOfflineAnswer(request, answer)
+        }
     }
 
     private fun downloadRecommendedModel(modelStatus: TextView) {

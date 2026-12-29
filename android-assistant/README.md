@@ -19,6 +19,10 @@ locally. A small text model is recommended on phones with limited RAM. Download
 models only from a model publisher or repository you trust, because model files
 are executable native runtime inputs.
 
+With an offline model ready, use **Summarize current page** or
+**Translate page to Bangla** to send up to 12,000 characters of the open page
+to the on-device model. Page text stays on the phone for these actions.
+
 Opening an assistant server requires a confirmation dialog. The browser does
 not change or deploy anything automatically, and it does not grant write access
 to GitHub or any DevOps account.
