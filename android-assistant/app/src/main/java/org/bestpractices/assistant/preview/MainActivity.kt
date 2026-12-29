@@ -106,7 +106,7 @@ class MainActivity : ComponentActivity() {
             setPadding(12, 12, 12, 0)
         }
         layout.addView(TextView(this).apply {
-            text = "আমার ব্যক্তিগত ব্রাউজার"
+            text = "My Personal Browser"
             textSize = 22f
             setTextColor(Color.BLACK)
             gravity = Gravity.CENTER_VERTICAL
@@ -125,7 +125,7 @@ class MainActivity : ComponentActivity() {
             orientation = LinearLayout.HORIZONTAL
         }
         addressBar = EditText(this).apply {
-            hint = "ওয়েব ঠিকানা বা সার্চ লিখুন"
+            hint = "Website or search"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setSingleLine(true)
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO
@@ -133,7 +133,7 @@ class MainActivity : ComponentActivity() {
         }
         controls.addView(addressBar, LinearLayout.LayoutParams(0, dp(52), 1f))
         controls.addView(Button(this).apply {
-            text = "যাও"
+            text = "Go"
             setOnClickListener { navigateFromAddressBar() }
         }, LinearLayout.LayoutParams(dp(64), dp(52)))
         layout.addView(controls, matchWidth())
@@ -149,7 +149,7 @@ class MainActivity : ComponentActivity() {
             orientation = LinearLayout.HORIZONTAL
         }
         actions.addView(Button(this).apply {
-            text = "ফিরে যান"
+            text = "Back"
             setOnClickListener {
                 browserTabs.getOrNull(currentTabIndex)?.webView
                     ?.takeIf { it.canGoBack() }
@@ -157,7 +157,7 @@ class MainActivity : ComponentActivity() {
             }
         }, LinearLayout.LayoutParams(0, dp(48), 1f))
         actions.addView(Button(this).apply {
-            text = "আবার লোড"
+            text = "Reload"
             setOnClickListener { browserTabs.getOrNull(currentTabIndex)?.webView?.reload() }
         }, LinearLayout.LayoutParams(0, dp(48), 1f))
         actions.addView(Button(this).apply {
@@ -185,7 +185,7 @@ class MainActivity : ComponentActivity() {
 
     private fun createTab(url: String = DEFAULT_URL) {
         if (browserTabs.size >= MAX_TABS) {
-            Toast.makeText(this, "সর্বোচ্চ $MAX_TABS টি tab খোলা যাবে", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Maximum $MAX_TABS tabs", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -307,7 +307,7 @@ class MainActivity : ComponentActivity() {
                 uri.host.isNullOrBlank() ||
                 uri.userInfo != null
             ) {
-                addressBar.error = "সঠিক ওয়েব ঠিকানা দিন"
+                addressBar.error = "Enter a valid website address"
                 return
             }
             uri.toString()
@@ -323,47 +323,47 @@ class MainActivity : ComponentActivity() {
             setPadding(dp(24), dp(32), dp(24), dp(24))
         }
         layout.addView(TextView(this).apply {
-            text = "AI সহকারী এখনো server-এ সেটআপ করা হয়নি।"
+            text = "AI / Offline Setup"
             textSize = 20f
             setTextColor(Color.BLACK)
             setPadding(0, 0, 0, dp(16))
         })
         layout.addView(TextView(this).apply {
-            text = "নিজের HTTPS assistant server address দিলে সেটি খুলবে। এই APK-তে local AI model নেই; ফাঁকা address বা ভুয়া server ব্যবহার করা হবে না।"
+            text = "Open your own HTTPS AI server, or use Offline AI on this phone."
             textSize = 16f
         })
         val serverInput = EditText(this).apply {
-            hint = "https://আপনার-server.example"
+            hint = "https://your-server.example"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setSingleLine(true)
             setText(preferences.getString(SERVER_URL_KEY, ""))
         }
         layout.addView(serverInput, matchWidth())
         layout.addView(Button(this).apply {
-            text = "server খুলুন"
+            text = "Open AI Server"
             setOnClickListener {
                 val serverUrl = validateServerUrl(serverInput.text.toString())
                 if (serverUrl == null) {
-                    serverInput.error = "সঠিক HTTPS server address দিন"
+                    serverInput.error = "Enter a valid HTTPS address"
                 } else {
                     AlertDialog.Builder(this@MainActivity)
-                        .setTitle("AI server খুলবেন?")
-                        .setMessage("$serverUrl\n\nএই server-কে assistant page খুলতে অনুমতি দিন।")
-                        .setPositiveButton("হ্যাঁ") { _, _ ->
+                        .setTitle("Open this AI server?")
+                        .setMessage("$serverUrl")
+                        .setPositiveButton("Yes") { _, _ ->
                             preferences.edit().putString(SERVER_URL_KEY, serverUrl).apply()
                             openAssistant(serverUrl)
                         }
-                        .setNegativeButton("না", null)
+                        .setNegativeButton("No", null)
                         .show()
                 }
             }
         }, matchWidth())
         layout.addView(Button(this).apply {
-            text = "ফোনে Offline AI"
+            text = "Offline AI on Phone"
             setOnClickListener { showOfflineAi() }
         }, matchWidth())
         layout.addView(Button(this).apply {
-            text = "ব্রাউজারে ফিরুন"
+            text = "Back to Browser"
             setOnClickListener { showBrowser() }
         }, matchWidth())
         setContentView(layout)
@@ -414,7 +414,7 @@ class MainActivity : ComponentActivity() {
             setPadding(dp(24), dp(24), dp(24), dp(24))
         }
         layout.addView(TextView(this).apply {
-            text = "ফোনের Offline AI"
+            text = "Offline AI on Phone"
             textSize = 22f
             setTextColor(Color.BLACK)
         }, matchWidth())
@@ -425,34 +425,34 @@ class MainActivity : ComponentActivity() {
         }
         layout.addView(modelStatus, matchWidth())
         layout.addView(Button(this).apply {
-            text = "LiteRT .litertlm Model নির্বাচন"
+            text = "Choose .litertlm Model"
             setOnClickListener {
                 pickModel.launch(arrayOf("*/*"))
             }
         }, matchWidth())
         layout.addView(Button(this).apply {
-            text = "Qwen3-0.6B Model Download"
+            text = "Download Qwen3-0.6B"
             setOnClickListener { downloadRecommendedModel(modelStatus) }
         }, matchWidth())
 
         val prompt = EditText(this).apply {
-            hint = "বাংলা বা English prompt লিখুন"
+            hint = "Type your question / প্রশ্ন লিখুন"
             inputType = InputType.TYPE_CLASS_TEXT or
                 InputType.TYPE_TEXT_FLAG_MULTI_LINE
             minLines = 3
         }
         layout.addView(prompt, matchWidth())
         val answer = TextView(this).apply {
-            text = "Offline উত্তর এখানে দেখাবে"
+            text = "The offline answer will appear here"
             setPadding(0, dp(12), 0, dp(12))
         }
         layout.addView(answer, matchWidth())
         layout.addView(Button(this).apply {
-            text = "Offline উত্তর দিন"
+            text = "Send"
             setOnClickListener {
                 val text = prompt.text.toString().trim()
                 if (text.isEmpty()) {
-                    prompt.error = "প্রশ্ন লিখুন"
+                    prompt.error = "Type your question / প্রশ্ন লিখুন"
                 } else {
                     answer.text = "Thinking..."
                     generateOfflineAnswer(text, answer)
@@ -460,7 +460,7 @@ class MainActivity : ComponentActivity() {
             }
         }, matchWidth())
         layout.addView(Button(this).apply {
-            text = "AI সেটআপে ফিরুন"
+            text = "Back to AI Setup"
             setOnClickListener { showAssistantSetup() }
         }, matchWidth())
         setContentView(layout)
@@ -489,12 +489,12 @@ class MainActivity : ComponentActivity() {
                 closeOfflineEngine()
                 mainHandler.post {
                     modelStatus.text = "Model ready: ${destination.name}"
-                    Toast.makeText(this, "Offline model download সম্পন্ন", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Offline model downloaded", Toast.LENGTH_LONG).show()
                 }
             } catch (error: Throwable) {
                 mainHandler.post {
                     modelStatus.text = "Download error: ${error.message}"
-                    Toast.makeText(this, "Model download ব্যর্থ", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Model download failed", Toast.LENGTH_LONG).show()
                 }
             }
         }.start()
@@ -588,12 +588,12 @@ class MainActivity : ComponentActivity() {
                 preferences.edit().putString(OFFLINE_MODEL_KEY, destination.absolutePath).apply()
                 closeOfflineEngine()
                 mainHandler.post {
-                    Toast.makeText(this, "Model cache-এ নিলাম", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Model saved to cache", Toast.LENGTH_LONG).show()
                     showOfflineAi()
                 }
             } catch (error: Throwable) {
                 mainHandler.post {
-                    Toast.makeText(this, "Model নির্বাচন ব্যর্থ: ${error.message}", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Model selection failed: ${error.message}", Toast.LENGTH_LONG).show()
                 }
             }
         }.start()
@@ -604,7 +604,7 @@ class MainActivity : ComponentActivity() {
         offlineModelPath = saved?.takeIf { File(it).isFile }
         val model = offlineModelPath
         return if (model == null) {
-            "কোনো `.litertlm` model নেই"
+            "No `.litertlm` model selected"
         } else {
             "Model ready: ${File(model).name}"
         }
@@ -614,11 +614,11 @@ class MainActivity : ComponentActivity() {
         val model = offlineModelPath
             ?: preferences.getString(OFFLINE_MODEL_KEY, null)?.takeIf { File(it).isFile }
         if (model == null) {
-            answer.text = "আগে `.litertlm` model নির্বাচন করুন"
+            answer.text = "Choose a `.litertlm` model first"
             return
         }
         if (!offlineBusy.compareAndSet(false, true)) {
-            answer.text = "আগের উত্তর শেষ হচ্ছে"
+            answer.text = "Please wait for the current answer"
             return
         }
 

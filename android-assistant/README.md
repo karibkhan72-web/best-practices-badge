@@ -4,6 +4,9 @@ The APK includes a basic HTTPS browser with up to five tabs, URL/search entry,
 back navigation, and reload. Websites and their sign-in pages run in Android
 WebView; the app does not bypass site authentication or security checks.
 
+The browser and offline AI controls use simple English plus short Bangla/Banglish
+text. Technical labels remain clear and easy to recognize.
+
 The AI button can open the Rails assistant when you provide the HTTPS base URL
 of a server running the assistant feature, such as
 `https://your-assistant.example`. That server must be deployed and configured
