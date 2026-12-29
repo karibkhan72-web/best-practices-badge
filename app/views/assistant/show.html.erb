@@ -1,0 +1,85 @@
+<main id="assistant" class="assistant-page">
+  <h1>Personal AI Assistant</h1>
+
+  <div class="form-inline assistant-controls">
+    <label for="assistant-provider">Provider</label>
+    <select id="assistant-provider" class="form-control">
+      <option value="ollama" selected>Ollama (local)</option>
+      <option value="openai">OpenAI</option>
+    </select>
+    <label for="assistant-model">Model</label>
+    <input id="assistant-model" class="form-control" type="text"
+           placeholder="llama3.2 / gpt-4o-mini">
+  </div>
+
+  <div id="assistant-messages" class="assistant-messages"
+       role="log" aria-live="polite"></div>
+
+  <form id="assistant-form" class="assistant-form">
+    <textarea id="assistant-input" class="form-control" rows="3"
+              maxlength="8192" placeholder="Ask your assistant..." required></textarea>
+    <button id="assistant-submit" class="btn btn-primary" type="submit">Send</button>
+  </form>
+</main>
+
+<script>
+  (() => {
+    const form = document.getElementById('assistant-form');
+    const input = document.getElementById('assistant-input');
+    const messages = document.getElementById('assistant-messages');
+    const submit = document.getElementById('assistant-submit');
+    const provider = document.getElementById('assistant-provider');
+    const model = document.getElementById('assistant-model');
+    const history = [];
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const message = input.value.trim();
+      if (!message) return;
+
+      appendMessage('You', message);
+      history.push({ role: 'user', content: message });
+      input.value = '';
+      submit.disabled = true;
+      submit.textContent = 'Thinking...';
+
+      try {
+        const response = await fetch('<%= assistant_chat_path %>', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content
+          },
+          body: JSON.stringify({
+            message,
+            history: history.slice(0, -1),
+            provider: provider.value,
+            model: model.value.trim()
+          })
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.error || 'Assistant request failed');
+        appendMessage('Assistant', payload.response);
+        history.push({ role: 'assistant', content: payload.response });
+      } catch (error) {
+        appendMessage('Error', error.message);
+      } finally {
+        submit.disabled = false;
+        submit.textContent = 'Send';
+        input.focus();
+      }
+    });
+
+    function appendMessage(author, text) {
+      const entry = document.createElement('article');
+      entry.className = 'assistant-message';
+      const heading = document.createElement('strong');
+      heading.textContent = author;
+      const body = document.createElement('p');
+      body.textContent = text;
+      entry.append(heading, body);
+      messages.append(entry);
+      messages.scrollTop = messages.scrollHeight;
+    }
+  })();
+</script>
